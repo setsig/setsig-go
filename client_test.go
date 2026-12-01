@@ -77,11 +77,11 @@ func TestTokensService_Generate(t *testing.T) {
 
 		resp := setsig.APIResponseEnvelope[setsig.GenerateTokenResponse]{
 			Data: setsig.GenerateTokenResponse{
-				TokenID:     "tok_abc123",
-				VenueID:     req.VenueID,
-				DynamicCode: "884920",
-				ExpiresAt:   time.Now().Add(60 * time.Second),
-				Payload:     "setsig://v1/t/tok_abc123?c=884920",
+				TokenID:      "tok_abc123",
+				VenueID:      req.VenueID,
+				QRPayload:    "setsig://v1/t/tok_abc123?sig=abcdef",
+				TTLRemaining: 60,
+				ExpiresAt:    time.Now().Add(60 * time.Second),
 			},
 		}
 		_ = json.NewEncoder(w).Encode(resp)
@@ -90,16 +90,16 @@ func TestTokensService_Generate(t *testing.T) {
 	client := newMockClient(t, handler)
 
 	res, err := client.Tokens.Generate(context.Background(), setsig.GenerateTokenRequest{
-		VenueID: "ven_venue_1",
-		TTL:     60,
-		Format:  setsig.TokenFormatRaw,
+		VenueID:    "ven_venue_1",
+		TTLSeconds: 60,
+		Format:     setsig.TokenFormatRaw,
 	}, setsig.RequestOptions{IdempotencyKey: "idemp_123"})
 
 	if err != nil {
 		t.Fatalf("generate token failed: %v", err)
 	}
 
-	if res.TokenID != "tok_abc123" || res.DynamicCode != "884920" {
+	if res.TokenID != "tok_abc123" || res.QRPayload == "" {
 		t.Fatalf("unexpected token response: %+v", res)
 	}
 }
@@ -132,12 +132,16 @@ func TestSessionsService_Verify(t *testing.T) {
 	client := newMockClient(t, handler)
 
 	res, err := client.Sessions.Verify(context.Background(), setsig.VerifySessionRequest{
-		VenueID:     "ven_venue_1",
-		TokenID:     "tok_123",
-		ClientToken: "client_device_token_abc",
-		Latitude:    41.0082,
-		Longitude:   28.9784,
-		Accuracy:    5.0,
+		QRPayload: "setsig://v1/t/tok_123?sig=abcdef",
+		ClientBinding: setsig.ClientBinding{
+			ClientToken: "client_device_token_abc",
+			UserHash:    "usr_hash_123",
+		},
+		Telemetry: setsig.Telemetry{
+			Latitude:       41.0082,
+			Longitude:      28.9784,
+			AccuracyMeters: 5.0,
+		},
 	})
 
 	if err != nil {

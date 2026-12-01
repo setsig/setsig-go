@@ -16,38 +16,51 @@ const (
 
 // GenerateTokenRequest contains parameters to generate a dynamic presence QR token.
 type GenerateTokenRequest struct {
-	VenueID  string            `json:"venue_id"`
-	TTL      int               `json:"ttl,omitempty"`      // Duration in seconds (default: 60)
-	Format   TokenFormat       `json:"format,omitempty"`   // Format: raw, data_url, svg
-	Metadata map[string]string `json:"metadata,omitempty"` // Arbitrary client context metadata
+	VenueID           string            `json:"venue_id"`
+	TTLSeconds        int               `json:"ttl_seconds,omitempty"`
+	BindToClientToken string            `json:"bind_to_client_token,omitempty"`
+	Format            TokenFormat       `json:"format,omitempty"`
+	Metadata          map[string]string `json:"metadata,omitempty"`
 }
 
 // GenerateTokenResponse contains the generated token payload and visual renderings.
 type GenerateTokenResponse struct {
-	TokenID     string    `json:"token_id"`
-	VenueID     string    `json:"venue_id"`
-	DynamicCode string    `json:"dynamic_code"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	QRDataURL   string    `json:"qr_data_url,omitempty"`
-	QRSVG       string    `json:"qr_svg,omitempty"`
-	Payload     string    `json:"payload"`
+	TokenID      string    `json:"token_id"`
+	VenueID      string    `json:"venue_id"`
+	QRPayload    string    `json:"qr_payload"`
+	TTLRemaining int       `json:"ttl_remaining"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	QRDataURL    string    `json:"qr_data_url,omitempty"`
+	QRSVG        string    `json:"qr_svg,omitempty"`
+}
+
+// ClientBinding binds a verification session to a client device token and user hash.
+type ClientBinding struct {
+	ClientToken string `json:"client_token"`
+	UserHash    string `json:"user_hash"`
+}
+
+// Telemetry holds device location and sensor telemetry for geofence verification.
+type Telemetry struct {
+	Latitude       float64  `json:"latitude"`
+	Longitude      float64  `json:"longitude"`
+	AccuracyMeters float64  `json:"accuracy_meters"`
+	AltitudeMeters *float64 `json:"altitude_meters,omitempty"`
+}
+
+// Attestation carries hardware attestation proof (Apple App Attest, Google Play Integrity, or web_none).
+type Attestation struct {
+	Provider string `json:"provider"`
+	Token    string `json:"token"`
 }
 
 // VerifySessionRequest specifies the client telemetry and tokens for physical verification.
 type VerifySessionRequest struct {
-	VenueID          string              `json:"venue_id"`
-	TokenID          string              `json:"token_id"`
-	ClientToken      string              `json:"client_token"`
-	Latitude         float64             `json:"latitude"`
-	Longitude        float64             `json:"longitude"`
-	Accuracy         float64             `json:"accuracy"`
-	Altitude         *float64            `json:"altitude,omitempty"`
-	Speed            *float64            `json:"speed,omitempty"`
-	Heading          *float64            `json:"heading,omitempty"`
-	AttestationToken string              `json:"attestation_token,omitempty"`
-	VisualProofToken string              `json:"visual_proof_token,omitempty"`
-	VisualProof      *VisualProofPayload `json:"visual_proof,omitempty"`
-	ClientIP         string              `json:"client_ip,omitempty"`
+	QRPayload     string              `json:"qr_payload"`
+	ClientBinding ClientBinding       `json:"client_binding"`
+	Telemetry     Telemetry           `json:"telemetry"`
+	Attestation   *Attestation        `json:"attestation,omitempty"`
+	VisualProof   *VisualProofPayload `json:"visual_proof,omitempty"`
 }
 
 // VisualProofPayload represents client photo telemetry for forensic binding.
