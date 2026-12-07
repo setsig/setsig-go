@@ -175,7 +175,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, t
 		// Handle Successful Responses (2xx)
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			if target != nil && len(respBytes) > 0 {
-				if err := json.Unmarshal(respBytes, target); err != nil {
+				if err := unmarshalFlexible(respBytes, target); err != nil {
 					return fmt.Errorf("decode response: %w", err)
 				}
 			}
@@ -184,12 +184,16 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, t
 
 		// Parse API error envelope
 		var errEnv struct {
-			Error   string      `json:"error"`
-			Message string      `json:"message"`
-			Code    string      `json:"code"`
-			Details interface{} `json:"details,omitempty"`
+			Error     string      `json:"error"`
+			Message   string      `json:"message"`
+			Code      string      `json:"code"`
+			ErrorCode string      `json:"error_code"`
+			Details   interface{} `json:"details,omitempty"`
 		}
 		_ = json.Unmarshal(respBytes, &errEnv)
+		if errEnv.Code == "" {
+			errEnv.Code = errEnv.ErrorCode
+		}
 		errMsg := errEnv.Message
 		if errMsg == "" {
 			errMsg = errEnv.Error
@@ -232,6 +236,10 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, t
 
 		// Map status codes and error codes to specific client errors
 		switch {
+		case errEnv.Code == "ERR_GEOFENCE_OUT_OF_BOUNDS":
+			return &GeofenceOutOfBoundsError{APIError: baseErr}
+		case errEnv.Code == "ERR_REPLAY_DETECTED":
+			return &ReplayAttackError{APIError: baseErr}
 		case errEnv.Code == "ERR_PAYWALL_BLOCKED":
 			var paywallURL string
 			var curBal, reqDeposit float64
@@ -289,5 +297,27 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body any, t
 	}
 
 	return lastErr
+}
+
+// unmarshalFlexible decodes either a flat JSON payload or a { "status": "success", "data": ... } envelope.
+func unmarshalFlexible(respBytes []byte, target interface{}) error {
+	if _, isList := target.(*ListVenuesResponse); isList {
+		return json.Unmarshal(respBytes, target)
+	}
+
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(respBytes, &rawMap); err == nil {
+		if dataRaw, ok := rawMap["data"]; ok && len(dataRaw) > 0 && string(dataRaw) != "null" {
+			if err := json.Unmarshal(respBytes, target); err == nil {
+				if _, hasStatus := rawMap["status"]; hasStatus || len(rawMap) == 1 {
+					_ = json.Unmarshal(dataRaw, target)
+				}
+				return nil
+			}
+			return json.Unmarshal(dataRaw, target)
+		}
+	}
+
+	return json.Unmarshal(respBytes, target)
 }
 
