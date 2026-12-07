@@ -34,10 +34,38 @@ type GenerateTokenResponse struct {
 	QRSVG        string    `json:"qr_svg,omitempty"`
 }
 
+// UnmarshalJSON accepts expires_at as either a Unix timestamp integer (setsig-backend) or RFC3339 string.
+func (g *GenerateTokenResponse) UnmarshalJSON(data []byte) error {
+	type Alias GenerateTokenResponse
+	aux := &struct {
+		ExpiresAt json.RawMessage `json:"expires_at"`
+		*Alias
+	}{
+		Alias: (*Alias)(g),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if len(aux.ExpiresAt) > 0 && string(aux.ExpiresAt) != "null" {
+		var unixSec int64
+		if err := json.Unmarshal(aux.ExpiresAt, &unixSec); err == nil {
+			g.ExpiresAt = time.Unix(unixSec, 0).UTC()
+		} else {
+			var t time.Time
+			if err := json.Unmarshal(aux.ExpiresAt, &t); err == nil {
+				g.ExpiresAt = t
+			}
+		}
+	}
+	return nil
+}
+
 // ClientBinding binds a verification session to a client device token and user hash.
 type ClientBinding struct {
-	ClientToken string `json:"client_token"`
-	UserHash    string `json:"user_hash"`
+	ClientToken      string `json:"client_token"`
+	UserRef          string `json:"user_ref,omitempty"`
+	UserIdentityHash string `json:"user_identity_hash,omitempty"`
+	UserHash         string `json:"user_hash,omitempty"`
 }
 
 // Telemetry holds device location and sensor telemetry for geofence verification.
@@ -48,9 +76,10 @@ type Telemetry struct {
 	AltitudeMeters *float64 `json:"altitude_meters,omitempty"`
 }
 
-// Attestation carries hardware attestation proof (Apple App Attest, Google Play Integrity, or web_none).
+// Attestation carries hardware attestation proof (ios_app_attest, google_play_integrity, or web_none).
 type Attestation struct {
-	Provider string `json:"provider"`
+	Platform string `json:"platform,omitempty"`
+	Provider string `json:"provider,omitempty"`
 	Token    string `json:"token"`
 }
 
@@ -73,24 +102,46 @@ type VisualProofPayload struct {
 
 // VerifyIntentRequest payload to acquire presigned visual proof upload URL.
 type VerifyIntentRequest struct {
-	VenueID   string `json:"venue_id"`
-	SessionID string `json:"session_id,omitempty"`
+	VenueID     string `json:"venue_id"`
+	ClientToken string `json:"client_token"`
+	ContentType string `json:"content_type,omitempty"`
+	SessionID   string `json:"session_id,omitempty"`
 }
 
 // VerifyIntentResponse provides presigned upload coordinates.
 type VerifyIntentResponse struct {
+	SessionID  string `json:"session_id,omitempty"`
 	UploadURL  string `json:"upload_url"`
 	StorageKey string `json:"storage_key"`
 	ExpiresIn  int    `json:"expires_in_seconds"`
-	Provider   string `json:"provider"`
+	Provider   string `json:"provider,omitempty"`
+}
+
+// VerificationStatus represents the cryptographic evaluation result from setsig-backend.
+type VerificationStatus struct {
+	GeofenceStatus       string  `json:"geofence_status"`
+	DistanceMeters       float64 `json:"distance_meters"`
+	ReplayAttackRisk     string  `json:"replay_attack_risk"`
+	MockLocationDetected bool    `json:"mock_location_detected"`
+	HardwareAttestation  string  `json:"hardware_attestation"`
+	VisualProofVerified  bool    `json:"visual_proof_verified"`
+}
+
+// ProofData contains non-repudiable signature and trusted server timestamp.
+type ProofData struct {
+	Signature    string `json:"signature"`
+	NTPTimestamp string `json:"ntp_timestamp"`
 }
 
 // VisualProofSummary encapsulates forensic visual verification results.
 type VisualProofSummary struct {
 	Status            string    `json:"status"`
+	URL               string    `json:"url,omitempty"`
+	ImageHashSHA256   string    `json:"image_hash_sha256,omitempty"`
 	StorageKey        string    `json:"storage_key,omitempty"`
 	LivenessScore     float64   `json:"liveness_score"`
 	VisualTamperScore float64   `json:"visual_tamper_score"`
+	Verified          bool      `json:"verified,omitempty"`
 	CapturedAt        time.Time `json:"captured_at"`
 	AnalysisNotes     []string  `json:"analysis_notes,omitempty"`
 }
@@ -98,12 +149,14 @@ type VisualProofSummary struct {
 // VerifySessionResponse represents the outcome of physical presence validation.
 type VerifySessionResponse struct {
 	SessionID      string              `json:"session_id"`
-	TenantID       string              `json:"tenant_id"`
-	VenueID        string              `json:"venue_id"`
-	Status         string              `json:"status"` // VERIFIED, REJECTED, REVOKED
-	VerifiedAt     time.Time           `json:"verified_at"`
-	DistanceMeters float64             `json:"distance_meters"`
-	RiskScore      float64             `json:"risk_score"`
+	TenantID       string              `json:"tenant_id,omitempty"`
+	VenueID        string              `json:"venue_id,omitempty"`
+	Status         string              `json:"status"` // verified, rejected
+	VerifiedAt     time.Time           `json:"verified_at,omitempty"`
+	DistanceMeters float64             `json:"distance_meters,omitempty"`
+	RiskScore      float64             `json:"risk_score,omitempty"`
+	Verification   *VerificationStatus `json:"verification,omitempty"`
+	Proof          *ProofData          `json:"proof,omitempty"`
 	VisualProof    *VisualProofSummary `json:"visual_proof,omitempty"`
 	ClaimTokens    []string            `json:"claim_tokens,omitempty"`
 }

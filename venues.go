@@ -50,12 +50,12 @@ func (s *VenuesService) List(ctx context.Context, opts *ListVenuesOptions) (*Lis
 		}
 	}
 
-	var envelope APIResponseEnvelope[ListVenuesResponse]
-	err := s.client.doRequest(ctx, http.MethodGet, path, nil, &envelope)
+	var resp ListVenuesResponse
+	err := s.client.doRequest(ctx, http.MethodGet, path, nil, &resp)
 	if err != nil {
 		return nil, err
 	}
-	return &envelope.Data, nil
+	return &resp, nil
 }
 
 // Update modifies venue parameters such as name, radius, or enforcement flags.
